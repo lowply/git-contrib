@@ -1,19 +1,42 @@
 name: Catch up with git/git
 on:
   workflow_dispatch:
+  pull_request:
   schedule:
     # Runs at 18:50 JST every day
     - cron: "50 9 * * *"
+permissions:
+  contents: read
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash script/test-sync.sh
   main:
-    name: Main job
+    name: Publish stable releases
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    concurrency:
+      group: catchup
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          token: ${{ secrets.GIT_CONTRIB_PAT }}
+          ref: main
           fetch-depth: 0
+      - name: Test
+        run: bash script/test-sync.sh
       - name: Update
-        id: update
-        run: ./script/update.sh
+        env:
+          GIT_AUTHOR_NAME: "github-actions[bot]"
+          GIT_AUTHOR_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com"
+          GIT_COMMITTER_NAME: "github-actions[bot]"
+          GIT_COMMITTER_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com"
+        run: ./script/update.sh --publish

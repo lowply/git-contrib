@@ -2,15 +2,19 @@
 
 This repository is a mirror of the contrib directory of [git/git](https://github.com/git/git).
 
-To sync from git/git:
+## Syncing
 
-```
-./script/sync.sh v2.39.0
+Import a single stable release or catch up on all newer stable releases. Both commands create local commits and tags without pushing. For local imports, configure Git with a public or GitHub noreply email address.
+
+```sh
+./script/sync.sh v2.55.0
+./script/update.sh
 ```
 
-To list git/git versions:
+The scheduled workflow runs on `main` and publishes each release's branch update and tag together. Releases with identical `contrib` trees reuse the current commit. Catch-up follows stable version order; it skips prereleases and older maintenance releases once the mirror has advanced past their version.
 
-```
-GIT_DIR=git.git git fetch --tags
-GIT_DIR=git.git git tag -l | grep "^v2." | grep -v "\-rc" | sort -V
+To list upstream tags in version order:
+
+```sh
+git ls-remote --tags --refs --sort=version:refname https://github.com/git/git.git 'refs/tags/v*'
 ```

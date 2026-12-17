@@ -1,48 +1,51 @@
 #!/bin/bash
+set -euo pipefail
 
-version_gt() {
-    local a="${1#v}"
-    local b="${2#v}"
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+cd "$(git rev-parse --show-toplevel)"
+upstream=${GIT_CONTRIB_UPSTREAM:-https://github.com/git/git.git}
+stable_ref='^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+publish=false
 
-    IFS='.' read -r a_major a_minor a_patch <<< "$a"
-    IFS='.' read -r b_major b_minor b_patch <<< "$b"
+case "$#:${1:-}" in
+    0:) ;;
+    1:--publish) publish=true ;;
+    *) echo "Usage: $0 [--publish]" >&2; exit 1 ;;
+esac
 
-    if (( a_major > b_major )); then
-        return 0
-    elif (( a_major < b_major )); then
-        return 1
+if $publish; then
+    mirror_refs=$(git ls-remote --tags --refs --sort=version:refname origin 'refs/tags/v*')
+else
+    mirror_refs=$(git for-each-ref --sort=version:refname \
+        --format='%(objectname)%09%(refname)' 'refs/tags/v*')
+fi
+
+current=
+while IFS=$'\t' read -r _ ref; do
+    if [[ $ref =~ $stable_ref ]]; then
+        current=$ref
     fi
+done <<< "$mirror_refs"
+if [[ -z $current ]]; then
+    echo "No current stable mirror tag; bootstrap with sync.sh ${1:+$1 }TAG" >&2
+    exit 1
+fi
+echo "Current version: ${current#refs/tags/}"
 
-    if (( a_minor > b_minor )); then
-        return 0
-    elif (( a_minor < b_minor )); then
-        return 1
+upstream_refs=$(git ls-remote --tags --refs --sort=version:refname -- "$upstream" 'refs/tags/v*')
+found_current=false
+while IFS=$'\t' read -r _ ref; do
+    [[ $ref =~ $stable_ref ]] || continue
+    if $found_current; then
+        tag=${ref#refs/tags/}
+        echo "Processing tag: $tag"
+        "$script_dir/sync.sh" "$@" "$tag"
+    elif [[ $ref == "$current" ]]; then
+        found_current=true
     fi
+done <<< "$upstream_refs"
 
-    if (( a_patch > b_patch )); then
-        return 0
-    fi
-
-    return 1
-}
-
-[ -d git.git ] || git clone --bare https://github.com/git/git.git
-
-CURRENT=$(git tag -l | tail -n 1)
-[ -z "${CURRENT}" ] && { echo "No current tag"; exit 1; }
-echo "Current version: ${CURRENT}"
-
-echo "Fetching tags from git.git"
-GIT_DIR=git.git git fetch --tags
-
-echo "Configuring git"
-git config --global user.name "Sho Mizutani"
-git config --global user.email "lowply@github.com"
-
-GIT_DIR=git.git git tag -l | grep "^v2.*" | grep -v "\-rc.*$" | sort -V | while IFS='' read -r TAG; do
-    if version_gt "${TAG}" "${CURRENT}"; then
-        echo "Processing tag: ${TAG}"
-        ./script/sync.sh "${TAG}"
-        break
-    fi
-done
+if ! $found_current; then
+    echo "Current mirror tag ${current#refs/tags/} was not found upstream" >&2
+    exit 1
+fi
